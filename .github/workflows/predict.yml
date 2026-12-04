@@ -3,8 +3,10 @@ name: Predict sunset
 on:
   # Sunset in Tel Aviv ranges ~14:35-16:50 UTC. The script only does work when
   # it's inside the early (55-150 min) or late (10-55 min) window before sunset.
+  # GitHub delays or drops scheduled runs under load, especially on the hour,
+  # so trigger often and off the hour.
   schedule:
-    - cron: "*/20 12-16 * * *"
+    - cron: "3-59/10 12-16 * * *"
   workflow_dispatch:
     inputs:
       force:
