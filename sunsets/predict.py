@@ -13,7 +13,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime, timedelta
 
-from . import config, features, fetch, geometry, score, store
+from . import config, features, fetch, geometry, notify, score, store
 
 
 def current_slot(now: datetime, sunset: datetime) -> str | None:
@@ -80,6 +80,8 @@ def main(argv=None) -> int:
     summary = {k: record[k] for k in ("date", "slot", "sunset", "score", "type_label", "confidence", "peak_time")}
     print(json.dumps(summary, indent=2))
     if not args.dry_run:
+        earlier_today = [p for p in store.load_predictions() if p["date"] == record["date"]]
+        notify.maybe_alert(record, earlier_today)
         store.append_prediction(record)
     return 0
 

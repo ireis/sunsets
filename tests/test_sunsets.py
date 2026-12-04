@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from sunsets import config, geometry, predict, ratings, score
+from sunsets import config, geometry, notify, predict, ratings, score
 
 
 def test_sunset_azimuth_follows_seasons():
@@ -116,6 +116,35 @@ def test_parse_rating_issue():
 def test_parse_rating_rejects_bad_date():
     with pytest.raises(ValueError):
         ratings.parse_issue_body(ISSUE_BODY.replace("2026-12-04", "yesterday"))
+
+
+def rec(score_value, alert=None):
+    return {
+        "score": score_value, "alert": alert, "type_label": "Fiery high clouds", "confidence": "high",
+        "sunset": "2026-12-04T16:35:46+02:00", "peak_time": "2026-12-04T16:44+02:00",
+    }
+
+
+def test_alert_when_score_reaches_threshold():
+    assert notify.decide(rec(config.ALERT_THRESHOLD), []) == "good"
+    assert notify.decide(rec(config.ALERT_THRESHOLD - 0.1), []) is None
+
+
+def test_alert_not_repeated():
+    assert notify.decide(rec(8.0), [rec(7.0, "good")]) is None
+
+
+def test_cancel_after_big_drop_only_once():
+    low = config.ALERT_THRESHOLD - config.ALERT_CANCEL_MARGIN - 0.1
+    assert notify.decide(rec(low), [rec(7.0, "good")]) == "cancel"
+    assert notify.decide(rec(low), [rec(7.0, "good"), rec(low, "cancel")]) is None
+    assert notify.decide(rec(config.ALERT_THRESHOLD - 0.5), [rec(7.0, "good")]) is None
+
+
+def test_alert_message_has_times():
+    msg = notify.compose("good", rec(7.2))
+    assert msg["title"] == "Sunset tonight: 7.2/10"
+    assert "16:35" in msg["body"] and "16:44" in msg["body"]
 
 
 def test_run_slots():

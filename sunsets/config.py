@@ -19,6 +19,10 @@ RUN_SLOTS = {
     "late": (10, 55),
 }
 
+ALERT_THRESHOLD = 6.0
+# After a "good" alert, send a follow-up if the score falls this far below the threshold.
+ALERT_CANCEL_MARGIN = 1.5
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 PREDICTIONS_FILE = DATA_DIR / "predictions.jsonl"

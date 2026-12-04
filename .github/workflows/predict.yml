@@ -11,6 +11,10 @@ on:
         description: Run now, ignoring the time windows
         type: boolean
         default: true
+      test_alert:
+        description: Only send a test notification (skips the prediction)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -30,7 +34,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e .
-      - run: python -m sunsets.predict ${{ inputs.force && '--force' || '' }}
+      - if: inputs.test_alert
+        run: python -m sunsets.notify --test
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - if: ${{ !inputs.test_alert }}
+        run: python -m sunsets.predict ${{ inputs.force && '--force' || '' }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - id: commit
         run: |
           git config user.name "github-actions[bot]"
