@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tel Aviv Sunset Forecast</title>
+<style>
+  :root {
+    --bg: #14121f; --card: #1e1b2e; --text: #f3ede6; --muted: #a49cb5;
+    --accent: #ff7a45; --low: #8fa3bf; --mid: #c9b6e4; --high: #ffd29a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, sans-serif; color: var(--text);
+    background: linear-gradient(180deg, #2a1f3d 0%, var(--bg) 320px);
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  h2 { font-size: 1rem; color: var(--muted); font-weight: 600; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: .9rem; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px; margin-top: 16px; }
+  .hero { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .score {
+    font-size: 3.4rem; font-weight: 800; line-height: 1;
+    background: linear-gradient(135deg, #ffcf70, #ff5e62); -webkit-background-clip: text; color: transparent;
+  }
+  .score small { font-size: 1.1rem; color: var(--muted); -webkit-text-fill-color: var(--muted); }
+  .type { font-size: 1.2rem; font-weight: 600; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .pill { background: #2b2740; border-radius: 999px; padding: 4px 10px; font-size: .85rem; }
+  .btn {
+    display: inline-block; margin-top: 14px; padding: 8px 14px; border-radius: 8px;
+    background: var(--accent); color: #1a1020; font-weight: 700; text-decoration: none;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td, th { padding: 6px 4px; text-align: left; border-bottom: 1px solid #2b2740; }
+  th { color: var(--muted); font-weight: 500; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 12px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Sunset forecast</h1>
+  <div class="sub" id="updated"></div>
+
+  <section class="card" id="hero"><div class="empty">No prediction yet.</div></section>
+
+  <section class="card">
+    <h2>Clouds along the path to the sun</h2>
+    <div id="section"></div>
+    <div class="sub legend">
+      <span style="background:var(--high)"></span>high
+      <span style="background:var(--mid)"></span>mid
+      <span style="background:var(--low)"></span>low
+      &nbsp;· opacity = forecast cover
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Factors</h2>
+    <table id="factors"></table>
+  </section>
+
+  <section class="card">
+    <h2>History: predicted score vs your rating</h2>
+    <div id="chart"></div>
+    <table id="history"></table>
+  </section>
+</main>
+
+<script>
+const fmtTime = iso => iso ? new Date(iso).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem"}) : "–";
+const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+const el = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function rateUrl(repo, date) {
+  if (!repo) return null;
+  const q = new URLSearchParams({template: "rating.yml", title: `Sunset rating ${date}`, date});
+  return `https://github.com/${repo}/issues/new?${q}`;
+}
+
+function renderHero(data) {
+  const p = data.latest;
+  el("title").textContent = `${data.location} sunset forecast`;
+  if (!p) return;
+  el("updated").textContent = `For ${p.date} · updated ${fmtTime(p.generated_at)} (${p.slot} run)`;
+  const today = new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Jerusalem"});
+  const url = rateUrl(data.repo, today);
+  el("hero").innerHTML = `
+    <div class="hero">
+      <div class="score">${p.score}<small>/10</small></div>
+      <div>
+        <div class="type">${esc(p.type_label)}</div>
+        <div class="pills">
+          <span class="pill">Sunset ${fmtTime(p.sunset)}</span>
+          <span class="pill">Best around ${fmtTime(p.peak_time)}</span>
+          <span class="pill">Confidence: ${esc(p.confidence)}</span>
+          <span class="pill">Azimuth ${p.azimuth}°</span>
+        </div>
+      </div>
+    </div>
+    ${url ? `<a class="btn" href="${url}" target="_blank" rel="noopener">Rate tonight's sunset</a>` : ""}`;
+}
+
+function renderSection(p) {
+  if (!p) return;
+  const W = 700, H = 190, left = 30, right = 44, top = 10, ground = 160;
+  const pts = p.cross_section;
+  const maxD = Math.max(...pts.map(x => x.distance_km));
+  // Sun is to the west: draw distance increasing to the left, Tel Aviv on the right.
+  const x = d => W - right - (d / maxD) * (W - left - right);
+  const bands = {high: [top, 45], mid: [60, 95], low: [110, 145]};
+  let rects = "";
+  pts.forEach((pt, i) => {
+    const next = pts[i + 1];
+    const halfL = next ? (x(pt.distance_km) - x(next.distance_km)) / 2 : 15;
+    const prev = pts[i - 1];
+    const halfR = prev ? (x(prev.distance_km) - x(pt.distance_km)) / 2 : 15;
+    for (const [layer, [y0, y1]] of Object.entries(bands)) {
+      const v = pt[layer];
+      if (v == null) continue;
+      rects += `<rect x="${x(pt.distance_km) - halfL}" y="${y0}" width="${halfL + halfR}" height="${y1 - y0}"
+        fill="var(--${layer})" opacity="${(v / 100).toFixed(2)}"><title>${layer} ${v}% at ${pt.distance_km} km</title></rect>`;
+    }
+  });
+  const ticks = pts.map(pt => `<text x="${x(pt.distance_km)}" y="${ground + 16}" text-anchor="middle">${pt.distance_km}</text>`).join("");
+  const labels = Object.entries(bands).map(([layer, [y0, y1]]) =>
+    `<text x="${W - right + 18}" y="${(y0 + y1) / 2 + 4}">${layer}</text>`).join("");
+  el("section").innerHTML = `
+    <svg viewBox="0 0 ${W} ${H + 10}" width="100%">
+      ${rects}${labels}
+      <line x1="${left}" x2="${W - right}" y1="${ground}" y2="${ground}" stroke="#4a4563"/>
+      <circle cx="${left - 14}" cy="${ground}" r="9" fill="#ff8a4c"/>
+      ${ticks}
+      <text x="${left}" y="${H + 8}">← toward the sun (km from Tel Aviv)</text>
+    </svg>`;
+}
+
+function renderFactors(p) {
+  if (!p) return;
+  const f = p.features, c = p.components;
+  const rows = [
+    ["High cloud overhead", pct(f.high_local)],
+    ["Mid cloud overhead", pct(f.mid_local)],
+    ["Low cloud overhead", pct(f.low_local)],
+    ["Clear path for high clouds", pct(f.clear_high)],
+    ["Clear path for mid clouds", pct(f.clear_mid)],
+    ["Clear path for low clouds", pct(f.clear_low)],
+    ["Aerosol optical depth", f.aod.toFixed(2)],
+    ["Dust (µg/m³)", Math.round(f.dust)],
+    ["Rain at sunset / last 24h (mm)", `${f.precip_now.toFixed(1)} / ${f.precip_24h.toFixed(1)}`],
+    ["Air quality factor", c.air_factor],
+    ["Per-model scores", Object.entries(p.model_scores).map(([m, s]) => `${m.split("_")[0]} ${s}`).join(" · ")],
+  ];
+  el("factors").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
+}
+
+function renderHistory(data) {
+  const h = data.history.slice(-60);
+  if (!h.length) { el("chart").innerHTML = `<div class="empty">No history yet.</div>`; return; }
+  const W = 700, H = 160, pad = 24;
+  const x = i => pad + (h.length === 1 ? 0 : i * (W - 2 * pad) / (h.length - 1));
+  const y = v => H - pad - v / 10 * (H - 2 * pad);
+  const line = h.map((d, i) => d.score == null ? null : `${x(i)},${y(d.score)}`).filter(Boolean).join(" ");
+  const dots = h.map((d, i) => d.rating == null ? "" :
+    `<circle cx="${x(i)}" cy="${y(d.rating * 2)}" r="4" fill="var(--accent)"><title>${d.date}: rated ${d.rating}/5</title></circle>`).join("");
+  const grid = [0, 5, 10].map(v => `<line x1="${pad}" x2="${W - pad}" y1="${y(v)}" y2="${y(v)}" stroke="#2b2740"/><text x="4" y="${y(v) + 4}">${v}</text>`).join("");
+  el("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${grid}
+    <polyline points="${line}" fill="none" stroke="var(--high)" stroke-width="2"/>${dots}</svg>
+    <div class="sub legend"><span style="background:var(--high)"></span>predicted (0–10)
+    <span style="background:var(--accent)"></span>your rating ×2</div>`;
+  el("history").innerHTML = `<tr><th>Date</th><th>Predicted</th><th>Rated</th></tr>` +
+    h.slice(-14).reverse().map(d => `<tr><td>${d.date}</td>
+      <td>${d.score ?? "–"} ${d.type_label ? "· " + esc(d.type_label) : ""}</td>
+      <td>${d.rating != null ? d.rating + "/5" : "–"} ${d.rating_type ? "· " + esc(d.rating_type) : ""}</td></tr>`).join("");
+}
+
+fetch("data.json", {cache: "no-store"}).then(r => r.json()).then(data => {
+  renderHero(data);
+  renderSection(data.latest);
+  renderFactors(data.latest);
+  renderHistory(data);
+});
+</script>
+</body>
+</html>
