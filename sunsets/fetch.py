@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -16,16 +17,26 @@ CLOUD_VARS = ["cloud_cover_low", "cloud_cover_mid", "cloud_cover_high", "relativ
 AIR_VARS = ["aerosol_optical_depth", "dust"]
 
 
-def _get_json(url: str, params: dict, retries: int = 3):
+class FetchError(RuntimeError):
+    pass
+
+
+def _get_json(url: str, params: dict, retries: int = 4):
     full = f"{url}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(full, headers={"User-Agent": "sunsets-forecast (github.com/ireis/sunsets)"})
+    errors = []
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(full, timeout=30) as resp:
+            with urllib.request.urlopen(request, timeout=45) as resp:
                 return json.load(resp)
-        except Exception:
-            if attempt == retries - 1:
-                raise
-            time.sleep(2 * (attempt + 1))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode(errors="replace")[:300]
+            errors.append(f"HTTP {exc.code}: {body}")
+        except Exception as exc:
+            errors.append(f"{type(exc).__name__}: {exc}")
+        if attempt < retries - 1:
+            time.sleep(5 * (attempt + 1))
+    raise FetchError(f"{url} failed after {retries} attempts: " + " | ".join(errors))
 
 
 def _coords(points: list[SamplePoint]) -> dict:

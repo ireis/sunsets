@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -69,7 +70,13 @@ def main(argv=None) -> int:
         print(f"Slot '{slot}' already recorded for today.")
         return 0
 
-    record = build_prediction(now, slot)
+    try:
+        record = build_prediction(now, slot)
+    except Exception as exc:
+        if os.environ.get("GITHUB_ACTIONS"):
+            message = f"{type(exc).__name__}: {exc}".replace("\n", " ")
+            print(f"::error title=Prediction failed::{message}")
+        raise
     summary = {k: record[k] for k in ("date", "slot", "sunset", "score", "type_label", "confidence", "peak_time")}
     print(json.dumps(summary, indent=2))
     if not args.dry_run:
