@@ -12,7 +12,7 @@ on:
       force:
         description: Run now, ignoring the time windows
         type: boolean
-        default: true
+        default: false
       test_alert:
         description: Only send a test notification (skips the prediction)
         type: boolean
