@@ -49,12 +49,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/
-          if git diff --cached --quiet; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
+          if ! git diff --cached --quiet; then
             git commit -m "Sunset prediction $(TZ=Asia/Jerusalem date +%F\ %H:%M)"
             git pull --rebase
             git push
+          fi
+          # Redeploy whenever the live page wasn't built from the latest commit,
+          # e.g. after a new prediction or an earlier deploy that failed.
+          live=$(curl -sf "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/data.json?t=$(date +%s)" \
+            | python -c "import json,sys; print(json.load(sys.stdin).get('commit', ''))" || true)
+          if [ "$live" = "$(git rev-parse HEAD)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Live page is at '${live:-unknown}', redeploying." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 

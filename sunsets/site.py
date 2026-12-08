@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from statistics import mean
 
@@ -29,6 +30,15 @@ def _cross_section(record: dict) -> list[dict]:
             row[var.replace("cloud_cover_", "")] = round(mean(vals)) if vals else None
         out.append(row)
     return out
+
+
+def _head_commit() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=config.ROOT, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
 
 
 def build_data() -> dict:
@@ -64,6 +74,7 @@ def build_data() -> dict:
     return {
         "location": config.NAME,
         "repo": os.environ.get("GITHUB_REPOSITORY", ""),
+        "commit": _head_commit(),
         "latest": latest,
         "history": history,
     }

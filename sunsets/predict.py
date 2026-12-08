@@ -16,6 +16,15 @@ from datetime import datetime, timedelta
 from . import config, features, fetch, geometry, notify, score, store
 
 
+def _report(message: str) -> None:
+    """Print, and show on the GitHub run page when running in Actions."""
+    print(message)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as fh:
+            fh.write(message + "\n")
+
+
 def current_slot(now: datetime, sunset: datetime) -> str | None:
     minutes = geometry.minutes_until(sunset, now)
     for slot, (lo, hi) in config.RUN_SLOTS.items():
@@ -63,11 +72,13 @@ def main(argv=None) -> int:
     slot = current_slot(now, sunset)
 
     if slot is None and not args.force:
-        print(f"Outside run windows ({geometry.minutes_until(sunset, now):.0f} min to sunset); nothing to do.")
+        minutes = geometry.minutes_until(sunset, now)
+        when = f"sunset was {-minutes:.0f} min ago" if minutes < 0 else f"sunset is in {minutes:.0f} min"
+        _report(f"Nothing to do: started at {now:%H:%M} Israel time and {when}, outside the prediction windows.")
         return 0
     slot = slot or "manual"
     if not args.force and store.has_run(now.date().isoformat(), slot):
-        print(f"Slot '{slot}' already recorded for today.")
+        _report(f"Nothing to do: the {slot} prediction for today is already recorded.")
         return 0
 
     try:
@@ -79,6 +90,7 @@ def main(argv=None) -> int:
         raise
     summary = {k: record[k] for k in ("date", "slot", "sunset", "score", "type_label", "confidence", "peak_time")}
     print(json.dumps(summary, indent=2))
+    _report(f"Recorded the {slot} prediction: {record['score']}/10, {record['type_label']}.")
     if not args.dry_run:
         earlier_today = [p for p in store.load_predictions() if p["date"] == record["date"]]
         notify.maybe_alert(record, earlier_today)
